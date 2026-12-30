@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Dead Last</title>
-<meta name="claude:search" content="Dead Last is a top-down twin-stick zombie shooter for iPhone. Move with the left thumb, aim and fire with the right, and survive endless waves in an abandoned sunset city. Kill armed zombies to take their guns, refill ammo at gun stores and hunt for hidden legendary weapons. Arcade survival game, wave shooter.">
+<meta name="claude:search" content="Dead Last is a top-down twin-stick zombie shooter for iPhone. Move with the left thumb, aim and fire with the right, or play with one thumb and automatic fire, and survive endless waves in an abandoned sunset city. Kill armed zombies to take their guns, refill ammo at gun stores and hunt for hidden legendary weapons. Arcade survival game, wave shooter.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -90,6 +90,7 @@ dl div{display:flex;flex-direction:column-reverse}dt{font-size:17px}dd{margin:0;
   <div class="acts">
     <button class="big" id="play">Start at wave 1</button>
     <button class="big alt" id="resume" hidden></button>
+    <button class="big alt" id="ctl"></button>
     <p id="best">Left thumb moves, right thumb aims and fires</p>
   </div>
 </div>
@@ -97,7 +98,7 @@ dl div{display:flex;flex-direction:column-reverse}dt{font-size:17px}dd{margin:0;
 <div id="paused" class="screen shade" hidden><div class="panel">
   <h2>Paused</h2>
   <p>Zombies carrying guns drop them when they die. The orange arrow points to the nearest open gun store. Each store refills your ammo once per wave.</p>
-  <div class="acts"><button class="big" id="back">Keep fighting</button><button class="big alt" id="sound">Sound is on</button></div>
+  <div class="acts"><button class="big" id="back">Keep fighting</button><button class="big alt" id="ctlPause"></button><button class="big alt" id="sound">Sound is on</button></div>
 </div></div>
 
 <div id="over" class="screen shade" hidden><div class="panel">
@@ -348,7 +349,7 @@ function newGame(save){
   G.rest=3.2;mode='play';for(const s of['title','poster','over','paused'])$(s).hidden=true;$('hud').hidden=false;
   banner('Wave '+(G.wave+1),save?'Picking up where you left off.':'Kill the zombie with the red bandana and take its gun.',3);drawGuns();
 }
-function saveRun(){store.set('run',{wave:G.wave+1,score:G.score,kills:G.kills,hp:Math.max(50,P.hp|0),gun:P.gun,noLegend:G.noLegend,ammo:{...P.ammo,pistol:0}})}
+function saveRun(){store.set('run',{wave:G.rest>0?G.wave+1:G.wave,score:G.score,kills:G.kills,hp:Math.max(50,P.hp|0),gun:P.gun,noLegend:G.noLegend,ammo:{...P.ammo,pistol:0}})}
 
 /* ---------- waves ---------- */
 function startWave(){G.wave++;G.q=buildWave(G.wave);G.total=G.q.length;G.spawnT=0;snd('wave')}
@@ -418,10 +419,12 @@ function resupply(s){let got=false;for(const id in P.ammo){const w=GUNS[id];if(i
   if(!got)return false;s.open=false;snd('ammo');banner('Ammo refilled','This store is empty until the next wave.',2.2);drawGuns();return true}
 
 /* ---------- update ---------- */
+let oneThumb=!!store.get('onethumb');
 const keys={},move={id:null},aim={id:null},mouse={on:false,x:0,y:0,down:false};
 function stick(s){if(s.id===null)return[0,0,0];const dx=s.x-s.x0,dy=s.y-s.y0,d=Math.hypot(dx,dy),m=Math.min(1,d/46);return d<5?[0,0,0]:[dx/d,dy/d,m]}
 function update(dt){
-  G.time+=dt;if(G.slow>0){G.slow-=dt;dt*=.35}
+  G.time+=dt;if((G.saveT=(G.saveT||0)-dt)<=0){saveRun();G.saveT=3}
+  if(G.slow>0){G.slow-=dt;dt*=.35}
   // waves
   if(G.rest>0){G.rest-=dt;if(G.rest<=0)startWave()}
   else if(G.q.length){G.spawnT-=dt;if(G.spawnT<=0&&Z.length<Math.min(22+G.wave*5,85)){const n=Math.min(G.q.length,1+(G.wave/4|0));for(let i=0;i<n;i++)spawn(G.q.pop());G.spawnT=Math.max(.2,.85-G.wave*.045)}}
@@ -438,6 +441,10 @@ function update(dt){
   P.x+=P.vx*dt;P.y+=P.vy*dt;push(P,13);P.step+=Math.hypot(P.vx,P.vy)*dt*.075;
   let [ax,ay,am]=stick(aim),want=null,shoot=false;
   if(am>.2){want=Math.atan2(ay,ax);shoot=am>.45}
+  else if(oneThumb&&!mouse.on){ // aim and fire at the nearest zombie in sight
+    const reach=Math.min(GUNS[P.gun].range*.9,Math.hypot(VW,VH)/zoom/2);let bd=reach,tgt=null;
+    for(const z of Z){const d=Math.hypot(z.x-P.x,z.y-P.y)-z.r;if(d<bd&&sight(P.x,P.y,z.x,z.y)){bd=d;tgt=z}}
+    if(tgt){want=Math.atan2(tgt.y-P.y,tgt.x-P.x);shoot=true}else if(mm>.1)want=Math.atan2(my,mx)}
   else if(mouse.on){want=Math.atan2(mouse.y-VH/2-(P.y-cam.y)*zoom,mouse.x-VW/2-(P.x-cam.x)*zoom);shoot=mouse.down}
   else if(mm>.1)want=Math.atan2(my,mx);
   if(am>.2){ // gentle aim help for thumbs
@@ -584,7 +591,7 @@ function arrows(g,cx,cy){
 }
 function sticks(g){
   const hint=!mouse.on&&G.wave<2&&G.time<9;
-  for(const [s,fx,label]of[[move,.22,'Move'],[aim,.78,'Aim and fire']]){
+  for(const [s,fx,label]of oneThumb?[[move,.5,'Move']]:[[move,.22,'Move'],[aim,.78,'Aim and fire']]){
     if(s.id===null&&!hint)continue;const x=s.id===null?VW*fx:s.x0,y=s.id===null?VH-150:s.y0;
     g.lineWidth=3;g.strokeStyle='#ffe9c4aa';g.fillStyle='#35132955';g.beginPath();g.arc(x,y,52,0,TAU);g.fill();g.stroke();
     const [ux,uy,m]=stick(s);oval(g,x+ux*m*40,y+uy*m*40,24,24,s===aim?'#f2542dd0':'#ffe9c4d0');
@@ -606,7 +613,7 @@ function syncHud(){
 
 /* ---------- screens ---------- */
 function resetSticks(){move.id=aim.id=null;mouse.down=false;for(const k in keys)keys[k]=false}
-function pause(){if(mode!=='play')return;mode='pause';resetSticks();$('paused').hidden=false}
+function pause(){if(mode!=='play')return;saveRun();mode='pause';resetSticks();$('paused').hidden=false}
 function gameOver(){
   mode='over';resetSticks();P.hp=0;snd('dead');store.set('run',null);syncHud();
   const old=store.get('best')||{wave:0,score:0},rec=G.score>old.score;store.set('best',{wave:Math.max(old.wave,G.wave),score:Math.max(old.score,G.score)});
@@ -615,7 +622,7 @@ function gameOver(){
   setTimeout(()=>{if(mode==='over')$('over').hidden=false},900)}
 function showTitle(){mode='title';for(const s of['hud','over','paused'])$(s).hidden=true;$('title').hidden=$('poster').hidden=false;
   const run=store.get('run'),best=store.get('best');$('resume').hidden=!run;if(run)$('resume').textContent='Continue at wave '+run.wave;
-  $('best').textContent=best?'Best score '+fmt(best.score)+', wave '+best.wave:'Left thumb moves, right thumb aims and fires';poster()}
+  $('best').textContent=best?'Best score '+fmt(best.score)+', wave '+best.wave:oneThumb?'Steer with one thumb, your gun fires itself':'Left thumb moves, right thumb aims and fires';poster()}
 
 /* Title art: one survivor, one road, everybody else. */
 function poster(){
@@ -648,13 +655,16 @@ function poster(){
 function resize(){VW=innerWidth;VH=innerHeight;dpr=Math.min(2,devicePixelRatio||1);view.width=Math.round(VW*dpr);view.height=Math.round(VH*dpr);zoom=Math.max(Math.min(VW,VH)/450,Math.max(VW,VH)/1050);if(mode==='title')poster()}
 view.addEventListener('pointerdown',e=>{if(mode!=='play')return;wakeAudio();
   if(e.pointerType==='mouse'){mouse.on=true;mouse.down=true;mouse.x=e.clientX;mouse.y=e.clientY;return}
-  mouse.on=false;const s=e.clientX<VW/2?move:aim;if(s.id!==null)return;s.id=e.pointerId;s.x0=s.x=e.clientX;s.y0=s.y=e.clientY;try{view.setPointerCapture(e.pointerId)}catch{}});
+  mouse.on=false;const s=oneThumb||e.clientX<VW/2?move:aim;if(s.id!==null)return;s.id=e.pointerId;s.x0=s.x=e.clientX;s.y0=s.y=e.clientY;try{view.setPointerCapture(e.pointerId)}catch{}});
 view.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'){mouse.on=true;mouse.x=e.clientX;mouse.y=e.clientY;return}
   for(const s of[move,aim])if(s.id===e.pointerId){s.x=e.clientX;s.y=e.clientY;const dx=s.x-s.x0,dy=s.y-s.y0,d=Math.hypot(dx,dy);if(d>64){s.x0=s.x-dx/d*64;s.y0=s.y-dy/d*64}}}); // base follows the thumb
 const lift=e=>{if(e.pointerType==='mouse')mouse.down=false;for(const s of[move,aim])if(s.id===e.pointerId)s.id=null};
 for(const n of['pointerup','pointercancel','lostpointercapture'])view.addEventListener(n,lift);addEventListener('pointerup',lift);
-for(const n of['touchstart','touchmove','touchend'])view.addEventListener(n,e=>e.preventDefault(),{passive:false});
-for(const n of['gesturestart','contextmenu','dblclick'])document.addEventListener(n,e=>e.preventDefault());
+// Two thumbs look like a pinch to iOS. Refuse every gesture before the browser or a parent page can act on it.
+const block={passive:false,capture:true},refuse=e=>{if(e.cancelable)e.preventDefault()};
+for(const n of['touchstart','touchmove','touchend'])addEventListener(n,e=>{if(mode==='play'||n==='touchmove'&&e.touches.length>1)refuse(e)},block);
+for(const n of['gesturestart','gesturechange','gestureend','contextmenu','dblclick'])addEventListener(n,refuse,block);
+addEventListener('wheel',e=>{if(e.ctrlKey||mode==='play')refuse(e)},block);
 addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;if(k==='escape'||k==='p')mode==='play'?pause():mode==='pause'&&$('back').click();
   if(mode==='play'){if(k.startsWith('arrow')||k===' ')e.preventDefault();const b=$('guns').children[+k-1];if(b)swap(b.dataset.id)}});
 addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
@@ -662,10 +672,12 @@ $('guns').addEventListener('pointerdown',e=>{const b=e.target.closest('button');
 $('guns').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&mode==='play')swap(b.dataset.id)});
 $('play').onclick=$('again').onclick=()=>{wakeAudio();store.set('run',null);newGame()};
 $('resume').onclick=()=>{wakeAudio();newGame(store.get('run'))};
-$('pause').onclick=pause;$('back').onclick=()=>{wakeAudio();$('paused').hidden=true;mode='play'};$('home').onclick=showTitle;
+$('pause').onclick=pause;$('pause').addEventListener('pointerdown',pause);$('back').onclick=()=>{wakeAudio();$('paused').hidden=true;mode='play'};$('home').onclick=showTitle;
 const soundLabel=()=>$('sound').textContent=muted?'Sound is off':'Sound is on';
 $('sound').onclick=()=>{muted=!muted;store.set('muted',muted);wakeAudio();if(master)master.gain.value=muted?0:.5;soundLabel()};soundLabel();
-document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});addEventListener('blur',pause);addEventListener('resize',resize);
+const ctlLabel=()=>{for(const i of['ctl','ctlPause'])$(i).textContent=oneThumb?'Controls: one thumb':'Controls: two sticks'};
+$('ctl').onclick=$('ctlPause').onclick=()=>{oneThumb=!oneThumb;store.set('onethumb',oneThumb);resetSticks();ctlLabel();if(mode==='title')showTitle()};ctlLabel();
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});addEventListener('pagehide',pause);addEventListener('blur',pause);addEventListener('resize',resize);
 
 /* ---------- loop ---------- */
 let last=0;

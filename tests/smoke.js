@@ -15,6 +15,18 @@ const shots=process.argv[2];
   const two=await p.evaluate(()=>({x:game.s.P.x,shots:game.s.B.length,a:game.s.P.a}));await snap('sticks');await touch('touchEnd',[]);
   assert(two.x<x0-60,'left stick moves');assert(two.shots>0,'right stick fires');assert(Math.abs(two.a+Math.PI/2)<.4,'aims up while moving left');
 
+  // Pinches are refused on the canvas and on the HUD, and the run survives a sudden close
+  const g=await p.evaluate(()=>['touchstart','touchmove','gesturestart','gesturechange'].flatMap(n=>['view','pause','guns'].map(i=>!document.getElementById(i).dispatchEvent(new Event(n,{bubbles:true,cancelable:true})))));
+  assert(g.every(Boolean),'gestures blocked');assert(await p.evaluate(()=>JSON.parse(localStorage.getItem('deadlast.run')).wave===1),'run saved');
+  // Pause works while a thumb is still down
+  await touch('touchStart',[[90,500,1]]);await touch('touchStart',[[90,500,1],[355,40,2]]);await touch('touchEnd',[]);assert(await p.isVisible('#paused'),'pause with thumb down');
+  // One-thumb mode: the gun fires by itself while the right side steers
+  await p.waitForTimeout(100);await p.tap('#ctlPause');await snap('pause1');await p.tap('#back');
+  await p.evaluate(()=>{game.s.B.length=0;game.spawn({k:'brute'});const z=game.s.Z.at(-1);z.x=game.s.P.x;z.y=game.s.P.y+130;game.update(.016)});
+  const x1=await p.evaluate(()=>game.s.P.x);await touch('touchStart',[[300,500,1]]);await touch('touchMove',[[350,500,1]]);await p.waitForTimeout(500);await touch('touchEnd',[]);
+  const one=await p.evaluate(()=>({x:game.s.P.x,z:game.s.Z.find(z=>z.k==='brute')}));assert(one.x>x1+40,'one thumb steers');assert(!one.z||one.z.hp<one.z.max,'auto fire hits');
+  await p.evaluate(()=>{game.s.Z.length=0;document.getElementById('ctl').click()});
+
   // Waves grow
   const w=await p.evaluate(()=>[1,5,10,20].map(n=>game.buildWave(n).length));assert(w.every((n,i)=>!i||n>w[i-1]),'waves grow '+w);
 
